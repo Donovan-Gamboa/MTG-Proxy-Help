@@ -1,60 +1,125 @@
-body {
-    font-family: 'Inter', sans-serif;
+/* --- Root Variables --- */
+:root {
+    --color-primary: #3b82f6; /* blue-500 */
+    --color-primary-dark: #1e40af; /* blue-800 */
+    --color-text: #e5e7eb; /* gray-200 */
+    --color-bg-dark: #111827; /* gray-900 */
+    --color-bg-med: #1f2937; /* gray-800 */
+    --color-bg-light: #374151; /* gray-700 */
+    --color-border: #4b5563; /* gray-600 */
+    --font-sans: 'Inter', sans-serif;
+    --spacing-1: 0.25rem;
+    --spacing-2: 0.5rem;
+    --spacing-4: 1rem;
 }
+
+/* --- Base Styles --- */
+body {
+    font-family: var(--font-sans);
+    background-color: var(--color-bg-dark);
+    color: var(--color-text);
+}
+
+/* --- Step Indicator --- */
 .step-indicator::before {
     content: '';
     position: absolute;
     top: 50%;
-    left: -1rem;
-    width: 1rem;
+    left: calc(var(--spacing-4) * -1);
+    width: var(--spacing-4);
     height: 2px;
-    background-color: #4b5563; /* gray-600 */
+    background-color: var(--color-border);
 }
 .step-indicator:first-child::before {
     display: none;
 }
 .step-indicator.active {
-    color: #3b82f6; /* blue-500 */
+    color: var(--color-primary);
 }
 .step-indicator.active .step-circle {
-    border-color: #3b82f6; /* blue-500 */
-    background-color: #1e40af; /* blue-800 */
+    border-color: var(--color-primary);
+    background-color: var(--color-primary-dark);
 }
-/* Custom scrollbar for webkit browsers */
+
+/* --- Custom Scrollbar --- */
 .custom-scrollbar::-webkit-scrollbar {
     width: 8px;
+    height: 8px;
 }
 .custom-scrollbar::-webkit-scrollbar-track {
-    background: #1f2937; /* gray-800 */
+    background: var(--color-bg-med);
 }
 .custom-scrollbar::-webkit-scrollbar-thumb {
-    background: #4b5563; /* gray-600 */
+    background: var(--color-border);
     border-radius: 4px;
 }
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
     background: #6b7280; /* gray-500 */
 }
-.card-art-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-    gap: 1rem;
+
+/* --- Art Selection --- */
+#art-selection-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--spacing-4);
+    align-content: flex-start;
+    max-height: 75vh;
+    overflow-y: auto;
+    padding: var(--spacing-2);
 }
 .card-art-item {
+    flex: 1 1 180px;
+    max-width: 220px;
     transition: transform 0.2s, box-shadow 0.2s;
 }
 .card-art-item:hover {
     transform: scale(1.05);
-    box-shadow: 0 0 15px rgba(59, 130, 246, 0.7);
+    box-shadow: 0 0 15px color-mix(in srgb, var(--color-primary) 70%, transparent);
 }
 .card-art-item.selected {
-    outline: 3px solid #3b82f6;
+    outline: 3px solid var(--color-primary);
     outline-offset: 2px;
-    box-shadow: 0 0 15px rgba(59, 130, 246, 0.7);
+    box-shadow: 0 0 15px color-mix(in srgb, var(--color-primary) 70%, transparent);
 }
-/* Spinner */
+.card-art-item img {
+    aspect-ratio: 2.5 / 3.5;
+    object-fit: cover;
+    width: 100%;
+}
+
+/* --- PDF Preview --- */
+#preview-wrapper {
+    width: 100%;
+    max-width: 500px;
+    margin: 0 auto;
+    display: flex;
+    justify-content: center;
+    background: #000;
+    padding: 10px;
+    border-radius: 4px;
+    flex-shrink: 1;
+    min-height: 0;
+}
+#pdf-preview-canvas {
+    width: 100%;
+    height: auto;
+    display: block;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.8);
+}
+#step-3 .md\:w-2\/3 {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    padding: 1rem;
+    height: 100%;
+    overflow: hidden;
+}
+
+/* --- UI Components --- */
 .loader {
     border: 4px solid #f3f3f3;
-    border-top: 4px solid #3b82f6;
+    border-top: 4px solid var(--color-primary);
     border-radius: 50%;
     width: 40px;
     height: 40px;
@@ -64,11 +129,44 @@ body {
     0% { transform: rotate(0deg); }
     100% { transform: rotate(360deg); }
 }
-/* Image Modal */
 #image-modal {
     transition: opacity 0.3s ease;
 }
 #image-modal-img {
     max-width: 90vw;
     max-height: 80vh;
+}
+
+/* --- Responsive Adjustments --- */
+@media (max-width: 768px) {
+    #step-2 > div {
+        flex-direction: column;
+    }
+    #step-2 aside {
+        max-height: 250px;
+        border-right: none;
+        border-bottom: 1px solid var(--color-border);
+    }
+    #step-3 > div {
+        flex-direction: column;
+    }
+    #settings-form {
+        width: 100% !important;
+        max-height: 35vh;
+        border-right: none;
+        border-bottom: 1px solid var(--color-border);
+    }
+    #step-3 .md\:w-2\/3 {
+        padding: 1rem;
+        min-height: auto;
+    }
+    #preview-pagination {
+        margin-bottom: 1rem;
+    }
+}
+@media (max-width: 480px) {
+    #art-selection-grid {
+        grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+        gap: 0.5rem;
+    }
 }

@@ -1,80 +1,62 @@
-# MTGPrint 🃏
+# MTGPrint - Decklist to PDF Proxy Generator
 
-A simple, web-based tool for generating **print-ready Magic: The Gathering proxy sheets** from a text decklist.
+MTGPrint is a free, open-source web utility designed to help Magic: The Gathering players easily create high-quality proxy sheets from their decklists. It fetches card data and images from the Scryfall API and generates a print-ready PDF with customizable layout options.
 
----
+## Features
 
-## The Problem
+*   **Bulk Decklist Import:** Paste your entire decklist (MTG Arena/MTGO format supported).
+*   **Art Selection:** Choose specific printings and art for every card in your deck.
+*   **High-Quality Proxies:** Fetches high-resolution card images for crisp printing.
+*   **Customizable Layout:**
+    *   Support for Letter, A4, and Legal paper sizes.
+    *   Toggle crop marks and cut lines for easy cutting.
+    *   Option to fill corners with black to save ink or for aesthetic preference.
+    *   Option to skip printing basic lands.
+    *   Option to include a text decklist page.
+*   **Live Preview:** See exactly how your PDF will look before you generate it.
+*   **Responsive Design:** Works on desktop and mobile devices.
+*   **Privacy Focused:** All processing happens in your browser. No deck data is sent to a backend server (other than Scryfall for card images).
 
-For players who want to playtest decks, try out new cards, or use custom art for their cubes, creating paper proxies can be a hassle. Finding **high-quality images**, arranging them manually on a page, and formatting for print is **tedious and time-consuming**.
+## Usage
 
----
+### The "No-Build" Method (Easiest)
 
-## The Solution
+You can run this project directly in your browser without installing any tools.
 
-**MTGPrint** streamlines the entire process into a **four-step workflow**. It's designed to be **fast, intuitive, and browser-based**.  
+1.  Download or clone this repository.
+2.  Open the `index.html` file in your web browser (Chrome, Firefox, Edge, etc.).
+3.  That's it! You're ready to start printing.
 
-Just **paste your decklist**, pick your favorite card art for each entry, and get a perfectly formatted **PDF ready to print**.
+### Developer Setup
 
----
+If you want to modify the code or contribute, you can set up a development environment.
 
-## Core Features ✨
+1.  **Prerequisites:** Ensure you have [Node.js](https://nodejs.org/) installed.
+2.  **Install Dependencies:**
+    ```bash
+    npm install
+    ```
+3.  **Start Development Server:**
+    This will start a local server and watch for changes to your Tailwind CSS.
+    ```bash
+    npm start
+    ```
+4.  **Build for Production:**
+    This will minify the CSS for a smaller file size.
+    ```bash
+    npm run build
+    ```
 
-- **Simple Decklist Input**: Paste your decklist in common formats (e.g., `4 Lightning Bolt`, `1x Black Lotus`).  
-- **Comprehensive Art Selection**: Automatically fetches every official printing of a card from the **Scryfall API**, letting you pick your favorite art.  
-- **Double-Faced Card Support**: Automatically detects and includes both faces of double-sided cards.  
-- **Live Preview**: See a **real-time preview** of how your first page will look while adjusting settings.  
-- **Customizable Print Options**:  
-  - Select **Paper Size** (Letter, A4, Legal)  
-  - Toggle **Crop Marks & Cut Lines**  
-  - Add **Black-Filled Corners** for a professional look  
-  - Optionally **skip printing basic lands**  
-  - Optionally **add a final page** with your text decklist  
-- **PDF Export**: Generates a **high-resolution, print-ready PDF** with perfectly centered 3x3 card grids.
+## Technologies Used
 
----
+*   **HTML5 & CSS3:** Core structure and styling.
+*   **JavaScript (ES6+):** Application logic.
+*   **Tailwind CSS:** Utility-first CSS framework for rapid UI development.
+*   **jsPDF:** Client-side PDF generation library.
+*   **Scryfall API:** The best source for MTG card data and images.
 
-## How to Use 🛠️
+## Legal & Disclaimer
 
-1. **Paste Decklist**  
-   Copy your decklist from any source and paste it into the text box. The app will parse the quantity and card name from each line.
+**MTGPrint is unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.**
 
-2. **Customize Cards**  
-   For each unique card, select the version with the art you want to use. Click the **magnifying glass** to see a larger preview.
-
-3. **Configure Layout**  
-   Choose your **paper size** and toggle print options like crop marks and filled corners. The **live preview** updates instantly.
-
-4. **Export PDF**  
-   Review the summary of your print job and click **"Generate PDF"** to download the final file.
-
----
-
-## Technology Stack 💻
-
-- **Frontend**: Plain HTML5, CSS3, and modern JavaScript (ES6+)  
-- **Styling**: Tailwind CSS for rapid, responsive UI  
-- **PDF Generation**: jsPDF for client-side PDF creation  
-- **Card Data**: Powered by the amazing **Scryfall API**
-
----
-
-## Disclaimer ⚠️
-
-**MTGPrint** is **unofficial fan content** permitted under the [Wizards of the Coast Fan Content Policy](https://magic.wizards.com/en/legal/fancontentpolicy).  
-
-It is **not approved or endorsed** by Wizards. Portions of the materials used are property of **Wizards of the Coast LLC**.  
-
-This tool is intended for **personal, non-commercial use only** (e.g., playtesting).
-
----
-
-## License 📄
-
-This project is licensed under the **MIT License**. See the [LICENSE](LICENSE) file for details.
-
----
-
-## Acknowledgments 🙏
-
-A huge thank you to the team behind **Scryfall** for providing a **free, comprehensive, and easy-to-use API** for Magic: The Gathering card data.
+This tool is intended for **personal, non-commercial use only**. It is designed to help players test decks and play casually. It should not be used to create counterfeit cards for sale or trade. Please support Wizards of the Coast and your local game store by purchasing real cards.

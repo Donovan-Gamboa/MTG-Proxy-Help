@@ -1,58 +1,122 @@
+/**
+ * @typedef {object} ScryfallCard
+ * @property {string} id
+ * @property {string} name
+ * @property {string} set_name
+ * @property {string} released_at
+ * @property {string} prints_search_uri
+ * @property {object} [image_uris]
+ * @property {string} [image_uris.small]
+ * @property {string} [image_uris.normal]
+ * @property {string} [image_uris.large]
+ * @property {string} [image_uris.png]
+ * @property {object[]} [card_faces]
+ * @property {object} card_faces.image_uris
+ */
+/** @type {jsPDF} */
 const { jsPDF } = window.jspdf;
 
-// --- App State ---
+// --- Constants & Global State ---
+const BASIC_LANDS = ["Plains", "Island", "Swamp", "Mountain", "Forest", "Snow-Covered Plains", "Snow-Covered Island", "Snow-Covered Swamp", "Snow-Covered Mountain", "Snow-Covered Forest", "Wastes"];
+const BATCH_SIZE = 75;
+const CARDS_PER_PAGE = 9;
+
 const appState = {
     currentStep: 1,
     decklistRaw: '',
-    decklistParsed: [], // [{ quantity: 4, name: "Lightning Bolt" }]
-    cardData: {}, // { "Lightning Bolt": { printings: [...], selectedPrintingId: '...' } }
-    printSettings: {
-        paperSize: 'letter',
-        cropMarks: false,
-        cutLines: false,
-        blackCorners: false,
-        skipBasics: false,
-        printDecklist: false
-    }
+    decklistParsed: [],
+    cardData: {},
+    printSettings: {},
+    previewPage: 1,
+    totalPages: 1,
 };
 
-const BASIC_LANDS = ["Plains", "Island", "Swamp", "Mountain", "Forest", "Snow-Covered Plains", "Snow-Covered Island", "Snow-Covered Swamp", "Snow-Covered Mountain", "Snow-Covered Forest", "Wastes"];
+// --- DOM Element Cache ---
+const dom = {
+    app: document.getElementById('app'),
+    loadingOverlay: document.getElementById('loading-overlay'),
+    loadingMessage: document.getElementById('loading-message'),
+    imageModal: document.getElementById('image-modal'),
+    imageModalImg: document.getElementById('image-modal-img'),
+    closeModalBtn: document.getElementById('close-modal-btn'),
+    decklistInput: document.getElementById('decklist-input'),
+    processDecklistBtn: document.getElementById('process-decklist-btn'),
+    deckCardList: document.getElementById('deck-card-list'),
+    artSelectionHeader: document.getElementById('art-selection-header'),
+    artSelectionGrid: document.getElementById('art-selection-grid'),
+    previewCanvas: document.getElementById('pdf-preview-canvas'),
+    prevPageBtn: document.getElementById('prev-page-btn'),
+    nextPageBtn: document.getElementById('next-page-btn'),
+    pageIndicator: document.getElementById('page-indicator'),
+    exportSummary: document.getElementById('export-summary'),
+    settingsForm: document.getElementById('settings-form'),
+    backToStep1Btn: document.getElementById('back-to-step1-btn'),
+    goToStep3Btn: document.getElementById('go-to-step3-btn'),
+    backToStep2Btn: document.getElementById('back-to-step2-btn'),
+    goToStep4Btn: document.getElementById('go-to-step4-btn'),
+    backToStep3Btn: document.getElementById('back-to-step3-btn'),
+    generatePdfBtn: document.getElementById('generate-pdf-btn')
+};
+
+// --- Event Listeners ---
+function initializeEventListeners() {
+    if (dom.processDecklistBtn) dom.processDecklistBtn.addEventListener('click', processDecklist);
+    if (dom.backToStep1Btn) dom.backToStep1Btn.addEventListener('click', () => goToStep(1));
+    if (dom.goToStep3Btn) dom.goToStep3Btn.addEventListener('click', () => goToStep(3));
+    if (dom.backToStep2Btn) dom.backToStep2Btn.addEventListener('click', () => goToStep(2));
+    if (dom.goToStep4Btn) dom.goToStep4Btn.addEventListener('click', () => goToStep(4));
+    if (dom.backToStep3Btn) dom.backToStep3Btn.addEventListener('click', () => goToStep(3));
+    if (dom.generatePdfBtn) dom.generatePdfBtn.addEventListener('click', generatePdf);
+    if (dom.imageModal) dom.imageModal.addEventListener('click', () => closeImageModal());
+    if (dom.closeModalBtn) dom.closeModalBtn.addEventListener('click', (e) => closeImageModal(e));
+    if (dom.settingsForm) dom.settingsForm.addEventListener('change', generatePreview);
+    if (dom.prevPageBtn) dom.prevPageBtn.addEventListener('click', () => {
+        if (appState.previewPage > 1) {
+            appState.previewPage--;
+            renderCurrentPreviewPage().catch(console.error);
+        }
+    });
+    if (dom.nextPageBtn) dom.nextPageBtn.addEventListener('click', () => {
+        if (appState.previewPage < appState.totalPages) {
+            appState.previewPage++;
+            renderCurrentPreviewPage().catch(console.error);
+        }
+    });
+}
 
 // --- Navigation ---
 function goToStep(step) {
-    document.getElementById(`step-${appState.currentStep}`).classList.add('hidden');
-    document.getElementById(`step-indicator-${appState.currentStep}`).classList.remove('active');
+    dom.app.querySelector(`#step-${appState.currentStep}`).classList.add('hidden');
+    dom.app.querySelector(`#step-indicator-${appState.currentStep}`).classList.remove('active');
     
     appState.currentStep = step;
     
-    const nextStepEl = document.getElementById(`step-${appState.currentStep}`);
+    const nextStepEl = dom.app.querySelector(`#step-${appState.currentStep}`);
     nextStepEl.classList.remove('hidden');
-    if (appState.currentStep > 1) {
-         nextStepEl.classList.add('flex');
-    }
+    nextStepEl.classList.add('flex');
      
-    document.getElementById(`step-indicator-${appState.currentStep}`).classList.add('active');
+    dom.app.querySelector(`#step-indicator-${appState.currentStep}`).classList.add('active');
 
-    // Trigger step-specific logic
-    if (step === 3) {
-        updatePrintSettingsFromUI(); // Ensure settings are fresh
-        generatePreview();
+    if (step === 2 && appState.decklistParsed.length > 0) {
+        renderArtSelectionFor(appState.decklistParsed[0].name);
     }
-    if (step === 4) {
+    if (step === 3) {
+        generatePreview();
+    } else if (step === 4) {
         generateExportSummary();
     }
 }
 
-// --- UI Updates & Loading ---
+// --- UI Updates ---
 function showLoading(message) {
-    document.getElementById('loading-message').textContent = message;
-    document.getElementById('loading-overlay').classList.remove('hidden');
-    document.getElementById('loading-overlay').classList.add('flex');
+    dom.loadingMessage.textContent = message;
+    dom.loadingOverlay.classList.remove('hidden');
+    dom.loadingOverlay.classList.add('flex');
 }
 
 function hideLoading() {
-    document.getElementById('loading-overlay').classList.add('hidden');
-    document.getElementById('loading-overlay').classList.remove('flex');
+    dom.loadingOverlay.classList.add('hidden');
+    dom.loadingOverlay.classList.remove('flex');
 }
 
 function showAlert(message) {
@@ -61,188 +125,163 @@ function showAlert(message) {
 
 // --- Image Modal ---
 function openImageModal(imageUrl, event) {
-    event.stopPropagation(); // Prevents the card selection click from firing
-    const modal = document.getElementById('image-modal');
-    const img = document.getElementById('image-modal-img');
-    img.src = imageUrl;
-    modal.classList.remove('hidden');
-    setTimeout(() => modal.classList.remove('opacity-0'), 10); // Fade in
+    event.stopPropagation();
+    dom.imageModalImg.src = imageUrl;
+    dom.imageModal.classList.remove('hidden');
+    setTimeout(() => dom.imageModal.classList.remove('opacity-0'), 10);
 }
 
 function closeImageModal(event) {
-    if(event) event.stopPropagation();
-    const modal = document.getElementById('image-modal');
-    modal.classList.add('opacity-0');
-    setTimeout(() => modal.classList.add('hidden'), 300); // Wait for fade out
+    if (event) event.stopPropagation();
+    dom.imageModal.classList.add('opacity-0');
+    setTimeout(() => dom.imageModal.classList.add('hidden'), 300);
 }
 
 // --- Step 1: Decklist Processing ---
 function processDecklist() {
-    const input = document.getElementById('decklist-input').value.trim();
-    if (!input) {
-        showAlert("Please paste a decklist.");
-        return;
-    }
+    const input = dom.decklistInput.value.trim();
+    if (!input) return showAlert("Please paste a decklist.");
+    
     appState.decklistRaw = input;
-
     try {
-        const lines = input.split('\n').filter(line => line.trim() !== '');
-        const parsed = [];
-        const cardNameSet = new Set();
-        
-        const regex = /^(?:(\d+)\s?x?\s+)?(.+?)(?:\s+\(.*\)\s+\d+.*)?$/i;
-
-        for (const line of lines) {
-            const match = line.trim().match(regex);
-            if (match) {
-                const quantity = parseInt(match[1] || '1', 10);
-                const name = match[2].trim();
-                if (!cardNameSet.has(name.toLowerCase())) {
-                   parsed.push({ quantity, name });
-                   cardNameSet.add(name.toLowerCase());
-                } else {
-                    // If card already exists, sum quantities
-                    const existing = parsed.find(c => c.name.toLowerCase() === name.toLowerCase());
-                    if (existing) {
-                        existing.quantity += quantity;
-                    }
-                }
-            }
-        }
-        
-        if (parsed.length === 0) {
-            throw new Error("Could not parse any cards from the decklist. Ensure it follows a standard format.");
-        }
-
-        appState.decklistParsed = parsed;
-        fetchAllCardData();
+        appState.decklistParsed = parseDecklist(input);
+        fetchAllCardData().catch(console.error);
     } catch (error) {
         showAlert(`Error parsing decklist: ${error.message}`);
     }
 }
 
+function parseDecklist(rawDecklist) {
+    const lines = rawDecklist.split('\n').filter(line => line.trim() !== '');
+    const parsed = new Map();
+    const regex = /^(?:(\d+)\s?x?\s+)?(.+?)(?:\s+\(.*\).*)?$/i;
+
+    for (const line of lines) {
+        const match = line.trim().match(regex);
+        if (match) {
+            const quantity = parseInt(match[1] || '1', 10);
+            const name = match[2].trim();
+            const lowerCaseName = name.toLowerCase();
+            if (parsed.has(lowerCaseName)) {
+                parsed.get(lowerCaseName).quantity += quantity;
+            } else {
+                parsed.set(lowerCaseName, { quantity, name });
+            }
+        }
+    }
+
+    if (parsed.size === 0) {
+        throw new Error("Could not parse any cards. Ensure it follows a standard format.");
+    }
+    return Array.from(parsed.values());
+}
+
 // --- Step 2: Scryfall API & Customization ---
 async function fetchAllCardData() {
-    showLoading(`Fetching card data... 0/${appState.decklistParsed.length}`);
+    showLoading('Fetching bulk card data...');
     appState.cardData = {};
-    const failedCards = [];
-    let count = 0;
+    
+    const identifiers = appState.decklistParsed.map(card => ({ name: card.name }));
+    const batches = [];
+    for (let i = 0; i < identifiers.length; i += BATCH_SIZE) {
+        batches.push(identifiers.slice(i, i + BATCH_SIZE));
+    }
 
-    for (const card of appState.decklistParsed) {
-        try {
-            await new Promise(resolve => setTimeout(resolve, 75));
+    try {
+        const responses = await Promise.all(batches.map((batch, i) => {
+            showLoading(`Fetching batch ${i + 1} of ${batches.length}...`);
+            return fetch('https://api.scryfall.com/cards/collection', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ identifiers: batch })
+            }).then(res => res.ok ? res.json() : Promise.reject(new Error(`Scryfall API Error (Batch ${i+1}): ${res.status}`)));
+        }));
 
-            const nameResponse = await fetch(`https://api.scryfall.com/cards/named?fuzzy=${encodeURIComponent(card.name)}`);
-            if (!nameResponse.ok) {
-                throw new Error(`Card not found on Scryfall (status: ${nameResponse.status})`);
-            }
-            const canonicalCard = await nameResponse.json();
-
-            const printsResponse = await fetch(canonicalCard.prints_search_uri);
-            if (!printsResponse.ok) throw new Error(`Could not fetch printings for ${card.name}`);
-            const printsData = await printsResponse.json();
-            
-            const allPrints = printsData.data.filter(p => (p.image_uris || (p.card_faces && p.card_faces[0].image_uris)) && !p.promo);
-            
-            if (allPrints.length === 0) {
-                throw new Error("No printings with available art found.");
-            }
-
+        const allFoundCards = responses.flatMap(res => res.data);
+        
+        await Promise.all(allFoundCards.map(async (card) => {
+            const printsResponse = await fetch(card.prints_search_uri);
+            const printsData = printsResponse.ok ? await printsResponse.json() : { data: [card] };
             appState.cardData[card.name] = {
-                printings: allPrints.sort((a,b) => new Date(b.released_at) - new Date(a.released_at)),
-                selectedPrintingId: allPrints[0]?.id
+                printings: printsData.data.filter(p => p.image_uris || p.card_faces),
+                selectedPrintingId: card.id
             };
-            
-        } catch (error) {
-            console.error(`Failed to fetch data for "${card.name}":`, error);
-            failedCards.push(card.name);
-        } finally {
-            count++;
-            showLoading(`Fetching card data... ${count}/${appState.decklistParsed.length}`);
-        }
-    }
-
-    appState.decklistParsed = appState.decklistParsed.filter(card => !failedCards.includes(card.name));
-
-    hideLoading();
-    if (failedCards.length > 0) {
-        showAlert(`Could not find the following cards:\n\n- ${failedCards.join('\n- ')}\n\nPlease check the spelling and try again.`);
-    }
-
-    if (appState.decklistParsed.length > 0) {
+        }));
+        
+        hideLoading();
         renderDeckCardList();
-        if (appState.decklistParsed.length > 0) {
-            renderArtSelectionFor(appState.decklistParsed[0].name);
-        }
         goToStep(2);
-    } else if (failedCards.length > 0) {
-         goToStep(1);
+    } catch (error) {
+        showAlert("Error fetching card data: " + error.message);
+        hideLoading();
     }
 }
 
 function renderDeckCardList() {
-    const container = document.getElementById('deck-card-list');
-    container.innerHTML = '';
+    dom.deckCardList.innerHTML = '';
     appState.decklistParsed.forEach(card => {
-        const div = document.createElement('div');
-        div.id = `deck-list-item-${card.name.replace(/[^\w]/g, '-')}`;
-        div.className = 'p-3 rounded-md cursor-pointer hover:bg-gray-700 transition-colors';
-        div.textContent = `${card.quantity}x ${card.name}`;
-        div.onclick = () => renderArtSelectionFor(card.name);
-        container.appendChild(div);
+        if (appState.cardData[card.name]) {
+            const div = document.createElement('div');
+            div.id = `deck-list-item-${card.name.replace(/\W/g, '-')}`;
+            div.className = 'p-3 rounded-md cursor-pointer hover:bg-gray-700 transition-colors';
+            div.textContent = `${card.quantity}x ${card.name}`;
+            div.onclick = () => renderArtSelectionFor(card.name);
+            dom.deckCardList.appendChild(div);
+        }
     });
 }
 
+/**
+ * @param {string} cardName
+ */
 function renderArtSelectionFor(cardName) {
     document.querySelectorAll('#deck-card-list > div').forEach(el => el.classList.remove('bg-blue-900'));
-    const listItem = document.getElementById(`deck-list-item-${cardName.replace(/[^\w]/g, '-')}`);
-    if (listItem) listItem.classList.add('bg-blue-900');
+    dom.app.querySelector(`#deck-list-item-${cardName.replace(/\W/g, '-')}`)?.classList.add('bg-blue-900');
 
-    const header = document.getElementById('art-selection-header');
-    const grid = document.getElementById('art-selection-grid');
-    header.textContent = `Select Art for: ${cardName}`;
-    grid.innerHTML = '';
+    dom.artSelectionHeader.textContent = `Select Art for: ${cardName}`;
+    dom.artSelectionGrid.innerHTML = '';
 
     const data = appState.cardData[cardName];
-    if (!data || !data.printings) return;
+    if (!data?.printings) return;
 
     data.printings.forEach(p => {
+        const imageUrl = (p.image_uris?.normal) || (p.card_faces?.[0].image_uris.normal);
+        const largeImageUrl = (p.image_uris?.large) || (p.card_faces?.[0].image_uris.large);
+        if (!imageUrl) return;
+
         const div = document.createElement('div');
-        div.className = 'card-art-item rounded-lg overflow-hidden cursor-pointer relative group';
-        if (p.id === data.selectedPrintingId) {
-            div.classList.add('selected');
-        }
-        const imageUrl = (p.image_uris && p.image_uris.normal) || (p.card_faces && p.card_faces[0].image_uris.normal);
-        const largeImageUrl = (p.image_uris && p.image_uris.large) || (p.card_faces && p.card_faces[0].image_uris.large);
-        
+        div.className = `card-art-item rounded-lg overflow-hidden cursor-pointer relative group ${p.id === data.selectedPrintingId ? 'selected' : ''}`;
         div.innerHTML = `
-            <img src="${imageUrl}" alt="${p.name}" loading="lazy" class="w-full h-auto">
+            <img src="${imageUrl}" alt="${p.name}" loading="lazy" class="w-full">
             <div class="p-2 bg-gray-700 text-xs text-center">
                 <p class="font-bold truncate">${p.set_name}</p>
                 <p class="text-gray-400">${p.released_at.substring(0, 4)}</p>
             </div>
-            <button onclick="openImageModal('${largeImageUrl}', event)" class="absolute top-2 right-2 p-1.5 bg-gray-900 bg-opacity-60 rounded-full text-white opacity-0 group-hover:opacity-100 hover:bg-opacity-80 transition-opacity z-10 focus:outline-none">
-                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M8 4a4 4 0 100 8 4 4 0 000-8zM2 8a6 6 0 1110.89 3.476l4.817 4.817a1 1 0 01-1.414 1.414l-4.816-4.816A6 6 0 012 8zm8-3a1 1 0 00-1 1v2a1 1 0 001 1h2a1 1 0 100-2H9V5a1 1 0 00-1-1z" clip-rule="evenodd" /></svg>
-            </button>
         `;
+        const button = document.createElement('button');
+        button.className = "absolute top-2 right-2 p-1.5 bg-gray-900 bg-opacity-60 rounded-full text-white opacity-0 group-hover:opacity-100 hover:bg-opacity-80 transition-opacity z-10 focus:outline-none";
+        button.setAttribute('aria-label', 'Enlarge image');
+        button.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M8 4a4 4 0 100 8 4 4 0 000-8zM2 8a6 6 0 1110.89 3.476l4.817 4.817a1 1 0 01-1.414 1.414l-4.816-4.816A6 6 0 012 8zm8-3a1 1 0 00-1 1v2a1 1 0 001 1h2a1 1 0 100-2H9V5a1 1 0 00-1-1z" clip-rule="evenodd" /></svg>`;
+        button.onclick = (event) => openImageModal(largeImageUrl, event);
+        
+        div.appendChild(button);
         div.onclick = () => {
             appState.cardData[cardName].selectedPrintingId = p.id;
             renderArtSelectionFor(cardName);
         };
-        grid.appendChild(div);
+        dom.artSelectionGrid.appendChild(div);
     });
 }
 
 // --- Step 3: Layout & Preview ---
 function updatePrintSettingsFromUI() {
-     appState.printSettings = {
-        paperSize: document.getElementById('paper-size').value,
-        cropMarks: document.getElementById('crop-marks').checked,
-        cutLines: document.getElementById('cut-lines').checked,
-        blackCorners: document.getElementById('black-corners').checked,
-        skipBasics: document.getElementById('skip-basics').checked,
-        printDecklist: document.getElementById('print-decklist').checked,
-    };
+    const formData = new FormData(dom.settingsForm);
+    appState.printSettings = Object.fromEntries(formData.entries());
+    appState.printSettings.cropMarks = !!appState.printSettings.cropMarks;
+    appState.printSettings.cutLines = !!appState.printSettings.cutLines;
+    appState.printSettings.blackCorners = !!appState.printSettings.blackCorners;
+    appState.printSettings.skipBasics = !!appState.printSettings.skipBasics;
+    appState.printSettings.printDecklist = !!appState.printSettings.printDecklist;
 }
 
 function loadImage(url) {
@@ -251,78 +290,89 @@ function loadImage(url) {
         const img = new Image();
         img.crossOrigin = "Anonymous";
         img.onload = () => resolve(img);
-        img.onerror = reject;
+        img.onerror = () => reject(new Error(`Failed to load image: ${url.substring(0, 50)}...`));
         img.src = proxyUrl;
     });
 }
 
-async function generatePreview() {
+function generatePreview() {
     updatePrintSettingsFromUI();
-    const canvas = document.getElementById('pdf-preview');
-    const ctx = canvas.getContext('2d');
-    
+    appState.previewPage = 1;
+    const allCards = getFinalPrintableFaces();
+    appState.totalPages = Math.ceil(allCards.length / CARDS_PER_PAGE) || 1;
+    renderCurrentPreviewPage().catch(console.error);
+}
+
+async function renderCurrentPreviewPage() {
+    const allCards = getFinalPrintableFaces();
+    const start = (appState.previewPage - 1) * CARDS_PER_PAGE;
+    const end = start + CARDS_PER_PAGE;
+    const pageCards = allCards.slice(start, end);
+
     const sizes = getPaperSizes();
     const paper = sizes[appState.printSettings.paperSize];
-    const scale = 200 / paper.width;
     
-    canvas.width = paper.width * scale;
-    canvas.height = paper.height * scale;
-    
+    await renderPage(dom.previewCanvas, pageCards, paper);
+    updatePaginationControls();
+}
+
+function updatePaginationControls() {
+    dom.pageIndicator.textContent = `Page ${appState.previewPage} of ${appState.totalPages}`;
+    dom.prevPageBtn.disabled = appState.previewPage <= 1;
+    dom.nextPageBtn.disabled = appState.previewPage >= appState.totalPages;
+}
+
+async function renderPage(canvas, pageCards, paper) {
+    const ctx = canvas.getContext('2d');
+    const internalScale = 3;
+    canvas.width = paper.width * internalScale;
+    canvas.height = paper.height * internalScale;
+    canvas.style.width = '100%';
+    canvas.style.height = 'auto';
+    ctx.scale(internalScale, internalScale);
+
     ctx.fillStyle = 'white';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillRect(0, 0, paper.width, paper.height);
 
-    const cardWidth = 63 * scale;
-    const cardHeight = 88 * scale;
-    const marginX = (canvas.width - (3 * cardWidth)) / 2;
-    const marginY = (canvas.height - (3 * cardHeight)) / 2;
+    if (pageCards.length === 0) {
+        ctx.fillStyle = '#666';
+        ctx.textAlign = 'center';
+        ctx.font = '8px Inter, sans-serif';
+        ctx.fillText("Add cards to see preview", paper.width / 2, paper.height / 2);
+        return;
+    }
 
-    const cardList = getFinalPrintableFaces().slice(0, 9);
-    const imagePromises = cardList.map(card => loadImage(card.imageUrlNormal));
+    const cardWidth = 63;
+    const cardHeight = 88;
+    const marginX = (paper.width - (3 * cardWidth)) / 2;
+    const marginY = (paper.height - (3 * cardHeight)) / 2;
+
+    const imagePromises = pageCards.map(card => loadImage(card.imageUrlNormal));
     
     try {
         const images = await Promise.all(imagePromises);
-        let x = marginX;
-        let y = marginY;
         images.forEach((img, i) => {
+            const x = marginX + (i % 3) * cardWidth;
+            const y = marginY + Math.floor(i / 3) * cardHeight;
             ctx.drawImage(img, x, y, cardWidth, cardHeight);
-            
-            if(appState.printSettings.blackCorners) {
-                drawBlackCorners(ctx, x, y, cardWidth, cardHeight, scale);
-            }
-
-            x += cardWidth;
-            if ((i + 1) % 3 === 0) {
-                x = marginX;
-                y += cardHeight;
-            }
+            if (appState.printSettings.blackCorners) drawBlackCorners(ctx, x, y, cardWidth, cardHeight);
         });
     } catch (error) {
-        console.error("Failed to load images for preview:", error);
-        ctx.fillStyle = '#ff0000';
-        ctx.textAlign = 'center';
-        ctx.fillText("Error loading preview", canvas.width / 2, canvas.height / 2);
+        console.error("Preview render failed:", error);
     }
 
-    if(appState.printSettings.cropMarks) drawCropMarks(ctx, marginX, marginY, cardWidth, cardHeight, scale);
-    if(appState.printSettings.cutLines) drawCutLines(ctx, marginX, marginY, cardWidth, cardHeight, scale, canvas.width, canvas.height);
+    if (appState.printSettings.cropMarks) drawCropMarks(ctx, marginX, marginY, cardWidth, cardHeight);
+    if (appState.printSettings.cutLines) drawCutLines(ctx, marginX, marginY, cardWidth, cardHeight, paper.width, paper.height);
 }
-
-document.getElementById('paper-size').addEventListener('change', generatePreview);
-document.getElementById('crop-marks').addEventListener('change', generatePreview);
-document.getElementById('cut-lines').addEventListener('change', generatePreview);
-document.getElementById('black-corners').addEventListener('change', generatePreview);
-document.getElementById('skip-basics').addEventListener('change', generatePreview);
-document.getElementById('print-decklist').addEventListener('change', generatePreview);
 
 // --- Step 4: PDF Generation ---
 function generateExportSummary() {
     updatePrintSettingsFromUI();
     const list = getFinalPrintableFaces();
     const totalCards = list.length;
-    const totalPages = Math.ceil(totalCards / 9);
+    const totalPages = Math.ceil(totalCards / CARDS_PER_PAGE) || 1;
 
-    const summaryDiv = document.getElementById('export-summary');
-    summaryDiv.innerHTML = `
+    dom.exportSummary.innerHTML = `
         <p><strong>Total Card Faces to Print:</strong> ${totalCards}</p>
         <p><strong>Estimated Pages:</strong> ${totalPages}</p>
         <p><strong>Paper Size:</strong> ${appState.printSettings.paperSize.toUpperCase()}</p>
@@ -331,15 +381,6 @@ function generateExportSummary() {
         <p><strong>Filled Corners:</strong> ${appState.printSettings.blackCorners ? 'Yes' : 'No'}</p>
         <p><strong>Decklist Page:</strong> ${appState.printSettings.printDecklist ? 'Yes' : 'No'}</p>
     `;
-}
-
-function blobToBase64(blob) {
-    return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onloadend = () => resolve(reader.result);
-        reader.onerror = reject;
-        reader.readAsDataURL(blob);
-    });
 }
 
 async function generatePdf() {
@@ -356,50 +397,27 @@ async function generatePdf() {
     const printableFaces = getFinalPrintableFaces();
     showLoading(`Downloading ${printableFaces.length} images...`);
     
-    const imagePromises = printableFaces.map(face => 
-        fetch(`https://corsproxy.io/?${encodeURIComponent(face.imageUrlPng)}`)
-            .then(res => {
-                if (!res.ok) throw new Error(`Failed to fetch image: ${res.statusText}`);
-                return res.blob();
-            })
-            .then(blobToBase64)
-    );
-    
     try {
-        const cardImagesBase64 = await Promise.all(imagePromises);
+        const cardImagesBase64 = await Promise.all(printableFaces.map(face => 
+            fetch(`https://corsproxy.io/?${encodeURIComponent(face.imageUrlPng)}`)
+                .then(res => res.ok ? res.blob() : Promise.reject(new Error(`Failed to fetch ${face.name}`)))
+                .then(blobToBase64)
+        ));
 
-        let cardIndex = 0;
-        let pageNum = 1;
-
-        while (cardIndex < cardImagesBase64.length) {
-            if (pageNum > 1) doc.addPage();
-            showLoading(`Processing page ${pageNum}...`);
+        for (let i = 0; i < cardImagesBase64.length; i += CARDS_PER_PAGE) {
+            if (i > 0) doc.addPage();
+            showLoading(`Processing page ${Math.floor(i / CARDS_PER_PAGE) + 1}...`);
+            const pageImages = cardImagesBase64.slice(i, i + CARDS_PER_PAGE);
             
-            let x = marginX;
-            let y = marginY;
-            
-            for (let i = 0; i < 9; i++) {
-                if (cardIndex >= cardImagesBase64.length) break;
-                
-                const imageData = cardImagesBase64[cardIndex];
+            pageImages.forEach((imageData, j) => {
+                const x = marginX + (j % 3) * cardWidth;
+                const y = marginY + Math.floor(j / 3) * cardHeight;
                 doc.addImage(imageData, 'PNG', x, y, cardWidth, cardHeight);
+                if (appState.printSettings.blackCorners) drawBlackCorners(doc, x, y, cardWidth, cardHeight);
+            });
 
-                if (appState.printSettings.blackCorners) {
-                    drawBlackCorners(doc, x, y, cardWidth, cardHeight, 1);
-                }
-                
-                cardIndex++;
-                x += cardWidth;
-                if ((i + 1) % 3 === 0) {
-                    x = marginX;
-                    y += cardHeight;
-                }
-            }
-                                
-            if (appState.printSettings.cropMarks) drawCropMarks(doc, marginX, marginY, cardWidth, cardHeight, 1);
-            if (appState.printSettings.cutLines) drawCutLines(doc, marginX, marginY, cardWidth, cardHeight, 1, paper.width, paper.height);
-
-            pageNum++;
+            if (appState.printSettings.cropMarks) drawCropMarks(doc, marginX, marginY, cardWidth, cardHeight);
+            if (appState.printSettings.cutLines) drawCutLines(doc, marginX, marginY, cardWidth, cardHeight, paper.width, paper.height);
         }
         
         if (appState.printSettings.printDecklist) {
@@ -413,40 +431,39 @@ async function generatePdf() {
 
         doc.save('mtgprint-proxies.pdf');
     } catch (error) {
-        console.error("Error generating PDF:", error);
-        showAlert("Failed to generate PDF. One or more images could not be downloaded. Check the console for details.");
+        showAlert(`Failed to generate PDF: ${error.message}`);
     } finally {
         hideLoading();
     }
 }
 
-
 // --- Helper Functions ---
 function getFinalPrintableFaces() {
-    let faces = [];
-    appState.decklistParsed.forEach(card => {
-        const skip = appState.printSettings.skipBasics && BASIC_LANDS.includes(card.name);
-        if (!skip) {
-            const cardInfo = appState.cardData[card.name];
-            const selectedPrinting = cardInfo.printings.find(p => p.id === cardInfo.selectedPrintingId);
+    return appState.decklistParsed.flatMap(card => {
+        if (appState.printSettings.skipBasics && BASIC_LANDS.includes(card.name)) return [];
+        
+        const cardInfo = appState.cardData[card.name];
+        if (!cardInfo) return [];
 
-            if (selectedPrinting) {
-                 for (let i = 0; i < card.quantity; i++) {
-                    if (selectedPrinting.card_faces && selectedPrinting.card_faces.length > 1 && selectedPrinting.card_faces[0].image_uris) {
-                        faces.push({ name: card.name, imageUrlNormal: selectedPrinting.card_faces[0].image_uris.normal, imageUrlPng: selectedPrinting.card_faces[0].image_uris.png });
-                        faces.push({ name: card.name, imageUrlNormal: selectedPrinting.card_faces[1].image_uris.normal, imageUrlPng: selectedPrinting.card_faces[1].image_uris.png });
-                    } else {
-                        faces.push({ name: card.name, imageUrlNormal: selectedPrinting.image_uris.normal, imageUrlPng: selectedPrinting.image_uris.png });
-                    }
-                }
+        const selectedPrinting = cardInfo.printings.find(p => p.id === cardInfo.selectedPrintingId);
+        if (!selectedPrinting) return [];
+
+        const faces = [];
+        const createFace = (uri) => ({ name: card.name, imageUrlNormal: uri.normal, imageUrlPng: uri.png });
+
+        for (let i = 0; i < card.quantity; i++) {
+            if (selectedPrinting.card_faces?.length > 1 && selectedPrinting.card_faces[0].image_uris) {
+                faces.push(createFace(selectedPrinting.card_faces[0].image_uris));
+                faces.push(createFace(selectedPrinting.card_faces[1].image_uris));
+            } else if (selectedPrinting.image_uris) {
+                faces.push(createFace(selectedPrinting.image_uris));
             }
         }
+        return faces;
     });
-    return faces;
 }
 
 function getPaperSizes() {
-    // sizes in mm
     return {
         letter: { width: 215.9, height: 279.4 },
         a4: { width: 210, height: 297 },
@@ -454,84 +471,97 @@ function getPaperSizes() {
     };
 }
 
-function drawCropMarks(ctxOrDoc, marginX, marginY, cardW, cardH, scale) {
-    const len = 5 * scale;
-    const positions = [
-        { x: marginX, y: marginY }, { x: marginX + cardW * 3, y: marginY },
-        { x: marginX, y: marginY + cardH * 3 }, { x: marginX + cardW * 3, y: marginY + cardH * 3 },
-    ];
-    
-    const isDoc = !!ctxOrDoc.line;
-    if(isDoc) { ctxOrDoc.setDrawColor(0); ctxOrDoc.setLineWidth(0.1); } 
-    else { ctxOrDoc.strokeStyle = '#000000'; ctxOrDoc.lineWidth = 0.5 * scale; }
-
-    const line = (x1, y1, x2, y2) => isDoc ? ctxOrDoc.line(x1, y1, x2, y2) : (ctxOrDoc.beginPath(), ctxOrDoc.moveTo(x1, y1), ctxOrDoc.lineTo(x2, y2), ctxOrDoc.stroke());
-    
-    line(positions[0].x - len, positions[0].y, positions[0].x, positions[0].y); line(positions[0].x, positions[0].y - len, positions[0].x, positions[0].y);
-    line(positions[1].x, positions[1].y, positions[1].x + len, positions[1].y); line(positions[1].x, positions[1].y - len, positions[1].x, positions[1].y);
-    line(positions[2].x - len, positions[2].y, positions[2].x, positions[2].y); line(positions[2].x, positions[2].y, positions[2].x, positions[2].y + len);
-    line(positions[3].x, positions[3].y, positions[3].x + len, positions[3].y); line(positions[3].x, positions[3].y, positions[3].x, positions[3].y + len);
+function blobToBase64(blob) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(blob);
+    });
 }
 
-function drawCutLines(ctxOrDoc, marginX, marginY, cardW, cardH, scale, paperW, paperH) {
+function drawLine(ctxOrDoc, x1, y1, x2, y2) {
+    if (ctxOrDoc.line) { // jsPDF
+        ctxOrDoc.line(x1, y1, x2, y2);
+    } else { // Canvas
+        ctxOrDoc.beginPath();
+        ctxOrDoc.moveTo(x1, y1);
+        ctxOrDoc.lineTo(x2, y2);
+        ctxOrDoc.stroke();
+    }
+}
+
+function drawCropMarks(ctxOrDoc, marginX, marginY, cardW, cardH) {
+    const len = 5;
+    const gridW = cardW * 3;
+    const gridH = cardH * 3;
+    
+    const isDoc = !!ctxOrDoc.line;
+    if (isDoc) { 
+        ctxOrDoc.setDrawColor(0); 
+        ctxOrDoc.setLineWidth(0.1); 
+    } else { 
+        ctxOrDoc.strokeStyle = '#000'; 
+        ctxOrDoc.lineWidth = 0.2; 
+    }
+
+    // Top-Left
+    drawLine(ctxOrDoc, marginX - len, marginY, marginX, marginY);
+    drawLine(ctxOrDoc, marginX, marginY - len, marginX, marginY);
+
+    // Top-Right
+    drawLine(ctxOrDoc, marginX + gridW, marginY, marginX + gridW + len, marginY);
+    drawLine(ctxOrDoc, marginX + gridW, marginY - len, marginX + gridW, marginY);
+
+    // Bottom-Left
+    drawLine(ctxOrDoc, marginX - len, marginY + gridH, marginX, marginY + gridH);
+    drawLine(ctxOrDoc, marginX, marginY + gridH, marginX, marginY + gridH + len);
+
+    // Bottom-Right
+    drawLine(ctxOrDoc, marginX + gridW, marginY + gridH, marginX + gridW + len, marginY + gridH);
+    drawLine(ctxOrDoc, marginX + gridW, marginY + gridH, marginX + gridW, marginY + gridH + len);
+}
+
+function drawCutLines(ctxOrDoc, marginX, marginY, cardW, cardH, paperW, paperH) {
     const isDoc = !!ctxOrDoc.line;
     if(isDoc) { ctxOrDoc.setDrawColor(200); ctxOrDoc.setLineWidth(0.1); } 
-    else { ctxOrDoc.strokeStyle = '#cccccc'; ctxOrDoc.lineWidth = 0.5 * scale; }
+    else { ctxOrDoc.strokeStyle = '#cccccc'; ctxOrDoc.lineWidth = 0.5; }
 
-    const line = (x1, y1, x2, y2) => isDoc ? ctxOrDoc.line(x1, y1, x2, y2) : (ctxOrDoc.beginPath(), ctxOrDoc.moveTo(x1, y1), ctxOrDoc.lineTo(x2, y2), ctxOrDoc.stroke());
-
-    line(marginX + cardW, 0, marginX + cardW, paperH); line(marginX + cardW * 2, 0, marginX + cardW * 2, paperH);
-    line(0, marginY + cardH, paperW, marginY + cardH); line(0, marginY + cardH * 2, paperW, marginY + cardH * 2);
+    drawLine(ctxOrDoc, marginX + cardW, 0, marginX + cardW, paperH);
+    drawLine(ctxOrDoc, marginX + cardW * 2, 0, marginX + cardW * 2, paperH);
+    drawLine(ctxOrDoc, 0, marginY + cardH, paperW, marginY + cardH);
+    drawLine(ctxOrDoc, 0, marginY + cardH * 2, paperW, marginY + cardH * 2);
 }
 
-function drawBlackCorners(ctxOrDoc, x, y, cardW, cardH, scale) {
-    // Standard MTG corner radius is ~3mm. We use a triangle to approximate this.
-    const radius = 3 * scale;
-    const isDoc = !!ctxOrDoc.triangle; // Check if it's a jsPDF doc object
+function drawBlackCorners(ctxOrDoc, x, y, cardW, cardH) {
+    const radius = 3;
+    const isDoc = !!ctxOrDoc.triangle;
 
     if (isDoc) {
         ctxOrDoc.setFillColor(0, 0, 0);
-        // Top-left
         ctxOrDoc.triangle(x, y, x + radius, y, x, y + radius, 'F');
-        // Top-right
         ctxOrDoc.triangle(x + cardW, y, x + cardW - radius, y, x + cardW, y + radius, 'F');
-        // Bottom-left
         ctxOrDoc.triangle(x, y + cardH, x, y + cardH - radius, x + radius, y + cardH, 'F');
-        // Bottom-right
         ctxOrDoc.triangle(x + cardW, y + cardH, x + cardW - radius, y + cardH, x + cardW, y + cardH - radius, 'F');
-    } else { // It's a canvas context
+    } else {
         ctxOrDoc.fillStyle = '#000000';
-        
-        // Top-left
-        ctxOrDoc.beginPath();
-        ctxOrDoc.moveTo(x, y);
-        ctxOrDoc.lineTo(x + radius, y);
-        ctxOrDoc.lineTo(x, y + radius);
-        ctxOrDoc.closePath();
-        ctxOrDoc.fill();
-
-        // Top-right
-        ctxOrDoc.beginPath();
-        ctxOrDoc.moveTo(x + cardW, y);
-        ctxOrDoc.lineTo(x + cardW - radius, y);
-        ctxOrDoc.lineTo(x + cardW, y + radius);
-        ctxOrDoc.closePath();
-        ctxOrDoc.fill();
-
-        // Bottom-left
-        ctxOrDoc.beginPath();
-        ctxOrDoc.moveTo(x, y + cardH);
-        ctxOrDoc.lineTo(x, y + cardH - radius);
-        ctxOrDoc.lineTo(x + radius, y + cardH);
-        ctxOrDoc.closePath();
-        ctxOrDoc.fill();
-        
-        // Bottom-right
-        ctxOrDoc.beginPath();
-        ctxOrDoc.moveTo(x + cardW, y + cardH);
-        ctxOrDoc.lineTo(x + cardW - radius, y + cardH);
-        ctxOrDoc.lineTo(x + cardW, y + cardH - radius);
-        ctxOrDoc.closePath();
-        ctxOrDoc.fill();
+        const drawTriangle = (p1, p2, p3) => {
+            ctxOrDoc.beginPath();
+            ctxOrDoc.moveTo(p1.x, p1.y);
+            ctxOrDoc.lineTo(p2.x, p2.y);
+            ctxOrDoc.lineTo(p3.x, p3.y);
+            ctxOrDoc.closePath();
+            ctxOrDoc.fill();
+        };
+        drawTriangle({x, y}, {x: x + radius, y}, {x, y: y + radius});
+        drawTriangle({x: x + cardW, y}, {x: x + cardW - radius, y}, {x: x + cardW, y: y + radius});
+        drawTriangle({x, y: y + cardH}, {x, y: y + cardH - radius}, {x: x + radius, y: y + cardH});
+        drawTriangle({x: x + cardW, y: y + cardH}, {x: x + cardW - radius, y: y + cardH}, {x: x + cardW, y: y + cardH - radius});
     }
 }
+
+// --- App Initialization ---
+document.addEventListener('DOMContentLoaded', () => {
+    initializeEventListeners();
+    goToStep(1); // Start at step 1
+});
